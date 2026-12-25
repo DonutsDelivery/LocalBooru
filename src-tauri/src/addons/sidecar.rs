@@ -254,25 +254,19 @@ pub fn probe_onnxruntime(
     expected_version: &str,
 ) -> Result<serde_json::Value, String> {
     let python = get_venv_python(venv_dir);
-    let script = r#"import importlib.metadata as m, json, onnxruntime as ort
-names = ['onnxruntime', 'onnxruntime-gpu', 'nvidia-cublas-cu12', 'nvidia-cuda-runtime-cu12', 'nvidia-cudnn-cu12']
-packages = {}
-for name in names:
-    try:
-        packages[name] = m.version(name)
-    except m.PackageNotFoundError:
-        pass
-preload = {'attempted': False, 'succeeded': None, 'error': None}
-if hasattr(ort, 'preload_dlls'):
-    preload['attempted'] = True
-    try:
-        ort.preload_dlls(directory='')
-        preload['succeeded'] = True
-    except Exception as error:
-        preload['succeeded'] = False
-        preload['error'] = str(error)
-print(json.dumps({'onnxruntime': ort.__version__, 'available_providers': ort.get_available_providers(), 'packages': packages, 'preload': preload}))"#;
-    let output = Command::new(&python)
+    let script = include_str!("../../../addons/auto-tagger/install_probe.py");
+    let mut command = Command::new(&python);
+    #[cfg(target_os = "windows")]
+    if expected_distribution == "onnxruntime-gpu" {
+        // Probe with the same DLL precedence as the running sidecar.
+        let managed = managed_nvidia_bin_dirs(venv_dir)?;
+        if !managed.is_empty() {
+            let inherited = std::env::var_os("PATH");
+            let path = compose_windows_search_path(&managed, inherited.as_deref())?;
+            command.env("PATH", path);
+        }
+    }
+    let output = command
         .args(["-c", script])
         .output()
         .map_err(|error| format!("Failed to probe ONNX Runtime: {}", error))?;
