@@ -636,7 +636,8 @@ comfy.options.enable_args_parsing()
 import nodes, server
 loop = asyncio.new_event_loop()
 asyncio.set_event_loop(loop)
-server.PromptServer(loop)
+from app.assets.manager import default_asset_manager
+server.PromptServer(loop, default_asset_manager())
 loop.run_until_complete(nodes.init_extra_nodes(init_custom_nodes=True, init_api_nodes=False))
 registered = sorted(set(expected).intersection(nodes.NODE_CLASS_MAPPINGS))
 missing = sorted(set(expected) - set(registered))

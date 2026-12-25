@@ -677,6 +677,22 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(extensions, [f"/api/create/studio/{sid}/extensions/donutnodes/donut_edit_studio.js"])
 
     # AC: @donut-create-plugin ac-managed-setup
+    async def test_queue_uses_exact_advertised_windows_model(self):
+        sid = await self.new_session()
+        kind = "UltralyticsDetectorProvider"
+        self.backend.nodes[kind] = {"input": {"required": {"model_name": [[r"bbox\face.pt"]]}}}
+        with patch.object(self.controller, "allowed_nodes", return_value={kind}):
+            await self.submit(sid, prompt={"1": {"class_type": kind, "inputs": {"model_name": "bbox/face.pt"}}})
+        sent = next(row for row in reversed(self.backend.requests) if row[1].endswith("/prompt"))
+        self.assertEqual(json.loads(sent[3])["prompt"]["1"]["inputs"]["model_name"], r"bbox\face.pt")
+
+    async def test_windows_detector_catalog(self):
+        self.installer.models = [{"folder": "ultralytics", "filename": "bbox/face.pt"}]
+        self.backend.catalog["ultralytics"] = [r"bbox\face.pt"]
+        self.assertTrue((await self.http.get("/create/status")).json()["backend"]["ready"])
+        self.backend.catalog["ultralytics"] = [r"other\face.pt"]
+        self.assertFalse((await self.http.get("/create/status")).json()["backend"]["ready"])
+
     async def test_readiness_checks_required_nodes_and_models(self):
         self.installer.models = [{"folder": "diffusion_models", "filename": "synthetic.safetensors"}]
         status = (await self.http.get("/create/status")).json()
