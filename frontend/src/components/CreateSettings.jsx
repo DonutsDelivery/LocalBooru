@@ -71,8 +71,10 @@ export default function CreateSettings({ onStatusChange, backendOnly = false, hi
           setBackendUrl(nextStatus.backend_url || 'http://127.0.0.1:8188')
           setComfyDirectory(nextStatus.comfy_directory || '')
           setPythonExecutable(nextStatus.python_executable || '')
-          setRuntime(nextStatus.setup?.default_runtime || 'cuda')
-          setProfile(nextStatus.setup?.default_profile || 'base')
+          const setup = nextStatus.setup || {}
+          const profiles = (nextStatus.catalog || setup.catalog)?.profiles
+          setRuntime(setup.supported_runtimes?.includes(setup.runtime) ? setup.runtime : setup.default_runtime || 'cuda')
+          setProfile(profiles?.some(item => item.id === setup.profile) ? setup.profile : setup.default_profile || 'base')
         }
         statusCallback.current?.(nextStatus)
       } else {
@@ -366,6 +368,7 @@ export default function CreateSettings({ onStatusChange, backendOnly = false, hi
               {totalBytes > 0 && <span>{formatCreateBytes(downloadedBytes)} of {formatCreateBytes(totalBytes)}{progress !== null && ` (${progress}%)`}</span>}
               {setup.current_file && <span>{setup.current_file}</span>}
               {setup.state === 'cancelled' && <span>Setup cancelled. Verified downloads will be reused when you retry.</span>}
+              {setup.state === 'error' && setup.phase === 'verify' && <span>Retry setup will check your downloaded models and reuse matching files.</span>}
               {setupError && <p className="create-message error" role="alert">{setupError}</p>}
             </div>
           )}

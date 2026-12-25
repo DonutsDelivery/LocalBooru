@@ -1464,6 +1464,19 @@ describe('Donut Create setup', () => {
   })
 
   // AC: @donut-create-plugin ac-setup-recovery
+  test('restores runtime and models for a verification retry', async () => {
+    status.setup = { ...status.setup, state: 'error', phase: 'verify', error: 'Runtime setup failed',
+      supported_runtimes: ['cuda', 'cpu'], runtime: 'cuda', profile: 'all' }
+    render(<CreateSettings />)
+    const retry = await screen.findByRole('button', { name: 'Retry setup' })
+    expect(screen.getByText(/reuse matching files/)).toBeTruthy()
+    expect(screen.getByLabelText('Runtime').value).toBe('cuda')
+    expect(screen.getByLabelText('Models').value).toBe('all')
+    fireEvent.click(retry)
+    await waitFor(() => expect(api.apiClient.post).toHaveBeenCalledWith(`${CREATE_API}/setup`,
+      { runtime: 'cuda', profile: 'all' }, expect.objectContaining({ signal: expect.any(AbortSignal) })))
+  })
+
   test('shows a failed download and allows an explicit retry', async () => {
     status.setup = { ...status.setup, state: 'error', error: 'Model download requires a Hugging Face token.' }
     render(<CreateSettings />)
