@@ -314,7 +314,13 @@ class Controller:
                 if not isinstance(folder, str) or not isinstance(filename, str):
                     continue
                 if folder not in catalog:
-                    catalog[folder] = await self.backend_json(backend, "models/" + folder)
+                    names = await self.backend_json(backend, "models/" + folder)
+                    if not isinstance(names, list):
+                        raise HTTPException(502, "ComfyUI returned an invalid model list.")
+                    catalog[folder] = {name.replace("\\", "/") for name in names if isinstance(name, str)}
+                    if folder == "ultralytics_bbox":
+                        catalog[folder].update("bbox/" + name for name in list(catalog[folder])
+                                               if not name.startswith("bbox/"))
                 if filename not in catalog[folder]:
                     result["missing_models"].append(filename)
             result["ready"] = (bool(required) and not result["missing_nodes"] and not result["missing_models"])
@@ -436,6 +442,8 @@ class Controller:
                 return
             raise HTTPException(409, f"The configured ComfyUI endpoint {self.config['backend_url']} is occupied by a backend this controller does not own.")
         command = [str(python), str(root / "main.py"), "--listen", "127.0.0.1", "--port", "18010"]
+        if self.config["mode"] == "managed":
+            command.extend(["--temp-directory", str(self.state_dir / "comfy-scratch")])
         profile = self.config.get("launch_profile") if self.config["mode"] == "local" else None
         if profile:
             command = profile["command"]
@@ -1065,6 +1073,21 @@ class Controller:
         if len(session["jobs"]) >= 256:
             raise HTTPException(409, "This studio has reached its prompt limit. Open a new studio.")
         self.validate_prompt(session, body)
+        # ComfyUI validates combo values against the host's exact filenames.
+        # Only translate validated model paths to an advertised equivalent.
+        for node in body["prompt"].values():
+            inputs = node.get("inputs", {})
+            name = inputs.get("model_name")
+            if not isinstance(name, str) or "/" not in name or not safe_relative(name):
+                continue
+            kind = node["class_type"]
+            schema = await self.backend_json(session["backend_url"], "object_info/" + kind)
+            spec = schema.get(kind, {}).get("input", {}).get("required", {}).get("model_name")
+            if isinstance(spec, list) and spec and isinstance(spec[0], list) and name not in spec[0]:
+                for choice in spec[0]:
+                    if isinstance(choice, str) and choice.replace("\\", "/") == name:
+                        inputs["model_name"] = choice
+                        break
         extra = body.get("extra_data")
         metadata = extra.get("extra_pnginfo") if isinstance(extra, dict) else None
         workflow = metadata.get("workflow") if isinstance(metadata, dict) else None

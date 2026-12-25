@@ -30,6 +30,30 @@ def model(data=b"synthetic model content", filename="weights.safetensors"):
             "sha256": hashlib.sha256(data).hexdigest(), "url": "https://huggingface.co/synthetic/resolve/pin/" + filename}
 
 
+class ServerProbeTests(unittest.TestCase):
+    def test_pinned_server_requires_asset_manager(self):
+        import subprocess
+        from unittest.mock import Mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, source in {
+                "torch.py": "",
+                "comfy/options.py": "def enable_args_parsing(): pass",
+                "app/assets/manager.py": "def default_asset_manager(): return 'managed'",
+                "server.py": "def PromptServer(loop, asset_manager): assert asset_manager == 'managed'",
+                "nodes.py": "NODE_CLASS_MAPPINGS = {}\nasync def init_extra_nodes(**kwargs): NODE_CLASS_MAPPINGS['Test'] = True",
+            }.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(source)
+            installer = Mock(python_path=sys.executable, backend_root=root)
+            installer.expected_capabilities.return_value = {"required_nodes": ["Test"]}
+            installer._run.side_effect = lambda cmd, **kw: subprocess.check_output(
+                [cmd[0], "-E", "-S", *cmd[1:]], text=True, **kw)
+            module.Installer._capabilities(installer, "cpu")
+
+
 class Response:
     def __init__(self, data, code=200, headers=None, callback=None):
         self.stream = io.BytesIO(data)
